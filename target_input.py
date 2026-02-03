@@ -17,22 +17,22 @@ def main():
     print("=" * 50)
     print("  타겟 좌표 입력 클라이언트")
     print("=" * 50)
-    print("[사용법] x y z 형식으로 입력 (예: 0.3 0.2 0.4)")
+            print("[사용법] x y z r p y (예: 0.3 0.2 0.4 0 3.14 0)")
     print("[종료] Ctrl+C")
     print()
 
     while True:
         try:
-            user_input = input(">> 좌표 입력: ").strip()
+            user_input = input(">> 좌표/회전 입력: ").strip()
             
             # 입력값 검증
             coords = user_input.split()
-            if len(coords) != 3:
-                print("[오류] 형식: x y z (예: 0.3 0.2 0.4)")
+            if len(coords) != 6:
+                print("[오류] 형식: x y z r p y (6개 값 필요)")
                 continue
             
             try:
-                x, y, z = float(coords[0]), float(coords[1]), float(coords[2])
+                data = [float(val) for val in coords]
             except ValueError:
                 print("[오류] 숫자를 입력해주세요.")
                 continue
@@ -43,11 +43,12 @@ def main():
                     s.settimeout(2)
                     s.connect((HOST, PORT))
                     # L-V(Length-Value) 프로토콜로 전송
-                    value_data = struct.pack('fff', x, y, z)   # Value: 좌표 데이터
+                    # Value: 좌표+회전 데이터 (6 floats)
+                    value_data = struct.pack('ffffff', *data)   
                     length_data = struct.pack('I', len(value_data))  # Length: 데이터 길이
                     s.sendall(length_data + value_data)
 
-                    print(f"[전송 완료] ({x}, {y}, {z})")
+                    print(f"[전송 완료] Pos({data[0]}, {data[1]}, {data[2]}) / Rot({data[3]}, {data[4]}, {data[5]})")
             except ConnectionRefusedError:
                 print("[오류] 시뮬레이션 서버가 실행 중이 아닙니다.")
             except socket.timeout:

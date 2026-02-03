@@ -92,8 +92,9 @@ class Coppeliasim_client:
 
         return angles, tcp_pos, target_pos
 
-    def set_target_position(self, x, y, z):
-        sim.simxSetObjectPosition(self.client_id, self.target_handle, -1, [x, y, z], simConst.simx_opmode_oneshot)
+    def set_joint_angles(self, angles):
+        for i, h in enumerate(self.joint_handles):
+            sim.simxSetJointTargetPosition(self.client_id, h, angles[i], simConst.simx_opmode_oneshot)
 
     def stop_simulation(self):
         sim.simxStopSimulation(self.client_id, simConst.simx_opmode_blocking)

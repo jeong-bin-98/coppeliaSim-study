@@ -19,15 +19,18 @@ class SocketServer:
         self.running = False
         self.server = None
         self.thread = None
-        self._goal_target = None  # numpy array reference
+        self._desired_pos = None  # numpy array reference
+        self._desired_rot = None  # numpy array reference
     
-    def start(self, goal_target):
+    def start(self, desired_pos, desired_rot):
         """
         소켓 서버 쓰레드 시작
         Args:
-            goal_target: 목표 좌표를 저장할 numpy array (참조로 업데이트됨)
+            desired_pos: 목표 좌표를 저장할 numpy array (참조로 업데이트됨)
+            desired_rot: 목표 회전을 저장할 numpy array (참조로 업데이트됨)
         """
-        self._goal_target = goal_target
+        self._desired_pos = desired_pos
+        self._desired_rot = desired_rot
         self.running = True
         self.thread = threading.Thread(target=self._server_loop, daemon=True)
         self.thread.start()
@@ -63,12 +66,16 @@ class SocketServer:
                     value_data = conn.recv(value_length)
 
                     if value_data and len(value_data) == value_length:
-                        coords = struct.unpack('fff', value_data)
-                        if len(coords) == 3:
-                            self._goal_target[0] = float(coords[0])
-                            self._goal_target[1] = float(coords[1])
-                            self._goal_target[2] = float(coords[2])
-                            print(f"\n[수신] 새 목표 좌표: ({self._goal_target[0]:.4f}, {self._goal_target[1]:.4f}, {self._goal_target[2]:.4f})")
+                        # 6개의 float (x, y, z, r, p, y) 수신
+                        coords = struct.unpack('ffffff', value_data)
+                        if len(coords) == 6:
+                            # Numpy array 업데이트 (크기가 6이어야 함)
+                            for i in range(3):
+                                self._desired_pos[i] = float(coords[i])
+                            for i in range(3, 6):
+                                self._desired_rot[i-3] = float(coords[i])
+                            
+                            print(f"\n[수신] Position: ({coords[0]:.3f}, {coords[1]:.3f}, {coords[2]:.3f}) | Rotation: ({coords[3]:.3f}, {coords[4]:.3f}, {coords[5]:.3f})")
             except socket.timeout:
                 continue
             except Exception as e:
