@@ -1,6 +1,6 @@
 """
 타겟 좌표 입력 클라이언트
-터미널에서 실행하여 좌표를 입력하면 inverseKinematics_sim.py로 전송
+터미널에서 실행하여 좌표를 입력하면 analyticSolution.py로 전송
 """
 import os
 import socket
@@ -15,9 +15,9 @@ PORT = int(os.getenv('SOCKET_PORT'))
 
 def main():
     print("=" * 50)
-    print("  타겟 좌표 입력 클라이언트")
+    print("원하는 위치, 회전 값을 입력하세요")
     print("=" * 50)
-            print("[사용법] x y z r p y (예: 0.3 0.2 0.4 0 3.14 0)")
+    print("[사용법] x y z roll pitch yaw (예: 0.3 0.2 0.4 0 3.14 0)")
     print("[종료] Ctrl+C")
     print()
 
@@ -28,7 +28,7 @@ def main():
             # 입력값 검증
             coords = user_input.split()
             if len(coords) != 6:
-                print("[오류] 형식: x y z r p y (6개 값 필요)")
+                print("[오류] 형식: x y z roll pitch yaw (6개 값 필요)")
                 continue
             
             try:
