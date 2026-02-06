@@ -110,7 +110,7 @@ class InverseKinematics(HT_matrix):
         이를 list로 반환
         """
         # 1. theta1 계산
-        # Wrist Center (P5) 계산: Target에서 d6만큼 Z축 반대 방향으로 이동
+        # P5 계산: Target에서 d6만큼 Z축 반대 방향으로 이동
         target_pos = T_desired[:3, 3]
         target_z_vec = T_desired[:3, 2]
         p5 = target_pos - self.dh_d[5] * target_z_vec
@@ -119,35 +119,38 @@ class InverseKinematics(HT_matrix):
         
         self.R_xy = math.sqrt(x5**2 + y5**2)
         
-        # 논문 Eq(10): θ₁ = atan2(y,x) ± acos(d4/R) + π/2
-        # Lefty Configuration
-        thetaAnal_1_left = math.atan2(y5, x5) + math.acos(self.dh_d[3]/self.R_xy) + math.pi/2
-        # Righty Configuration
-        thetaAnal_1_right = math.atan2(y5, x5) - math.acos(self.dh_d[3]/self.R_xy) + math.pi/2
+        # theta1 특이점 체크: R_xy = 0
+        if self.R_xy < 0.001:
+            # 특이점: theta1은 임의의 값 → 0 또는 현재값 유지
+            theta1 = current_angles[0] if current_angles else 0.0
+        else:
+            # theta1 = atan2(y,x) ± acos(d4/R) + π/2
+            # Lefty Configuration
+            thetaAnal_1_left = math.atan2(y5, x5) + math.acos(self.dh_d[3]/self.R_xy) + math.pi/2
+            # Righty Configuration
+            thetaAnal_1_right = math.atan2(y5, x5) - math.acos(self.dh_d[3]/self.R_xy) + math.pi/2
 
-        cadidatesAngle = [thetaAnal_1_left, thetaAnal_1_right]
-        theta1 = cadidatesAngle[0]
+            cadidatesAngle = [thetaAnal_1_left, thetaAnal_1_right]
+            theta1 = cadidatesAngle[0] # 디폴트값
 
-        if current_angles is not None:
-            curr_th1 = current_angles[0]
-
-            diff_left = abs(curr_th1 - cadidatesAngle[0])
-            diff_right = abs(curr_th1 - cadidatesAngle[1])
-
-            if diff_left < diff_right:
-                theta1 = cadidatesAngle[0]
-            else:
-                theta1 = cadidatesAngle[1]
+            if current_angles is not None:
+                curr_th1 = current_angles[0]
+                diff_left = abs(curr_th1 - cadidatesAngle[0])
+                diff_right = abs(curr_th1 - cadidatesAngle[1])
+                if diff_left < diff_right:
+                    theta1 = cadidatesAngle[0]
+                else:
+                    theta1 = cadidatesAngle[1]
         
         # 2. theta5
-        # 논문 Eq(14): θ₅ = ±cos⁻¹((pₓs₁ - pᵧc₁ - d₄) / d₆)
+        # theta5 = +-cos⁻¹((pxsin(theta1) - pycos(theta1) - d4) / d6)
         px, py, pz = T_desired[:3, 3]
         cos_th5 = (px*math.sin(theta1) - py*math.cos(theta1) - self.dh_d[3]) / self.dh_d[5]
         cos_th5 = np.clip(cos_th5, -1.0, 1.0)  # 범위 체크
         theta5_up = math.acos(cos_th5)    # Wrist Up
         theta5_down = -math.acos(cos_th5) # Wrist Down
 
-        theta5 = theta5_up  # 기본값
+        theta5 = theta5_up  # 디폴트값
 
         if current_angles is not None:
             curr_th5 = current_angles[4]  # 5번째 관절
@@ -168,25 +171,26 @@ class InverseKinematics(HT_matrix):
                                 (nx*math.sin(theta1) - ny*math.cos(theta1)) / sin_th5)
         
         # 4. theta2, theta3, theta4 계산
-        # Step 1: ¹T₄ = (⁰T₁)⁻¹ · ⁰T₆ · (⁴T₅ · ⁵T₆)⁻¹
+        # Step 1: T14 = (T01)⁻¹ · T06 · (T45 · T56)⁻¹
         T_01 = self.get_dh_Transform(theta1, self.dh_d[0], self.dh_a[0], self.dh_alpha[0])
         T_45 = self.get_dh_Transform(theta5, self.dh_d[4], self.dh_a[4], self.dh_alpha[4])
         T_56 = self.get_dh_Transform(theta6, self.dh_d[5], self.dh_a[5], self.dh_alpha[5])
         
-        T_06 = T_desired  # ⁰T₆ = Target Pose
+        T_06 = T_desired  # T06 = Target Pose
         T_01_inv = np.linalg.inv(T_01)
         T_46 = np.dot(T_45, T_56)
         T_46_inv = np.linalg.inv(T_46)
         
         T_14 = np.dot(T_01_inv, np.dot(T_06, T_46_inv))
         
-        # Step 2: ¹P₄ 좌표 추출 (평면 문제: x, y만 사용)
+        # Step 2: P14 좌표 추출 (평면 문제: x, y만 사용)
         P_14 = T_14[:3, 3]
         x_14, y_14 = P_14[0], P_14[1]
         
-        # Step 3: θ₃ 계산 (2-Link Planar IK, Cosine Law)
-        a2 = self.dh_a[1]  # Link 2 길이
-        a3 = self.dh_a[2]  # Link 3 길이
+        # Step 3: theta3 계산 (2-Link Planar IK, Cosine Law)
+        # UR3 DH에서 a2, a3는 음수이므로 절대값 사용
+        a2 = abs(self.dh_a[1])  # Link 2 길이
+        a3 = abs(self.dh_a[2])  # Link 3 길이
         
         r_sq = x_14**2 + y_14**2
         cos_th3 = (r_sq - a2**2 - a3**2) / (2 * a2 * a3)
@@ -194,29 +198,29 @@ class InverseKinematics(HT_matrix):
         # 범위 체크 (-1 ~ 1)
         cos_th3 = np.clip(cos_th3, -1.0, 1.0)
         
-        theta3_elbow_up = math.pi - math.acos(cos_th3)
-        theta3_elbow_down = -(math.pi - math.acos(cos_th3))
+        # abs(a)를 사용하므로 일반적인 기하학 공식 사용 (acos)
+        theta3_elbow_up = math.acos(cos_th3)
+        theta3_elbow_down = -math.acos(cos_th3)
         
-        theta3 = theta3_elbow_up  # 기본값
+        theta3 = theta3_elbow_up  # 디폴트값
         if current_angles is not None:
             curr_th3 = current_angles[2]
             if abs(curr_th3 - theta3_elbow_down) < abs(curr_th3 - theta3_elbow_up):
                 theta3 = theta3_elbow_down
         
-        # Step 4: θ₂ 계산
-        # β = atan2(a₃·sin(π-θ₃), a₂ + a₃·cos(π-θ₃))
-        sin_pi_minus_th3 = math.sin(math.pi - theta3)
-        cos_pi_minus_th3 = math.cos(math.pi - theta3)
+        # Step 4: theta2 계산
+        # beta = atan2(a3*sin(theta3), a2 + a3*cos(theta3))
+        # Y축 반전 불필요 (일반 기하학 공식 사용)
         alpha = math.atan2(y_14, x_14)
-        beta = math.atan2(a3 * sin_pi_minus_th3, a2 + a3 * cos_pi_minus_th3)
-        theta2 = alpha - beta
+        beta = math.atan2(a3 * math.sin(theta3), a2 + a3 * math.cos(theta3))
+        theta2 = alpha - beta - math.pi  # 180도 보정
         
-        # Step 5: θ₄ 계산 (θ₂₃₄ - θ₂ - θ₃)
-        # θ₂₃₄ = atan2(R_y, R_x) → atan2(T_14[1,0], T_14[0,0])
+        # Step 5: theta4 계산 (theta234 - theta2 - theta3)
+        # theta234 = atan2(R_y, R_x) → atan2(T_14[1,0], T_14[0,0])
         theta234 = math.atan2(T_14[1, 0], T_14[0, 0])
         theta4 = theta234 - theta2 - theta3
         
-        # FK의 각도 보정 (θ₂ - π/2, θ₄ - π/2)에 맞추기 위해 역보정 적용
+        # FK의 각도 보정 (theta2 - π/2, theta4 - π/2)에 맞추기 위해 역보정 적용
         theta2_corrected = theta2 + math.pi/2
         theta4_corrected = theta4 + math.pi/2
         
